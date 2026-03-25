@@ -1,0 +1,33 @@
+{
+  "name": "AbnbSorter",
+  "description": "Airbnb Data Sorter",
+  "version": "1.0",
+  "manifest_version": 3,
+  "action": {
+    "default_title": "Click to open side panel",
+    "default_popup": "hello.html",
+    "default_icon": "hello_extensions.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "js": ["scripts/content.js"],
+      "matches": [
+        "https://www.airbnb.com/s/*"
+      ]
+    }
+  ],
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.airbnb.com/*"
+  ], 
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

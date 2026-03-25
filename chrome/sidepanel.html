@@ -1,0 +1,86 @@
+<!DOCTYPE html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" type="text/css" href="/sidepanel.css">
+    <title>SidePenel</title>
+  </head>
+
+  <body>
+    <div class="tab">
+      <button id="listingsBtn" class="tablinks">Listings</button>
+      <button id="searchesBtn" class="tablinks">Searches</button>
+      <button id="aboutBtn" class="tablinks">About</button>
+    </div>
+    
+    <div id="listingsTab" class="tabcontent" style="display: block;">
+      <section>
+        <div id="listingsBtnRow">
+          
+          <div id="listingsBtnLabel">
+            <p><span id="noOfListings">#</span> listings in <span id="citynameOfListings">city</span>.</p>
+          </div>
+
+          <div id="listingsBtnGroup">
+            <button id="collectBtn">Collect</button>
+            <button id="collectAllBtn">Collect All</button>
+            <button id="saveBtn">Save</button>
+            <button id="clearBtn">Clear</button>
+            <select id="listingsSortByDropdown" name="showListingsBy">
+              <option value="priceLow">Lowest Price</option>
+              <option value="priceHigh">Highest Price</option>
+              <option value="ratingLow">Lowest Rating</option>
+              <option value="ratingHigh">Highest Rating</option>
+              <option value="ratingMost">Most Ratings</option>
+              <option value="ratingLeast">Least Ratings</option>
+            </select>
+          </div>
+
+        </div>
+        <table id="listingsTable">
+          <thead>
+            <tr>
+              <th></th> <!-- Listing Image -->
+              <th class="tableTitleCol">Title</th>
+              <th>Price</th>
+              <th>Rtg</th>
+              <th>No. Rtgs</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Example row for reference -->
+            <!-- <tr>
+              <td><img class="tableImages" src="https://a0.muscache.com/im/pictures/miso/Hosting-26472667/original/1ed1ebf1-122e-4f3d-aa5d-0805d1ae919b.jpeg?im_w=320"></td>
+              <td class="tableTitleCol">
+                <p>
+                  <b>Listing Title</b>
+                  <br>
+                  Subtitle bold-title subtitle
+                </p>
+              </td>
+              <td>$423.99</td>
+              <td>4.93</td>
+              <td>73</td>
+            </tr> -->
+          </tbody>
+        </table>
+      </section>
+    </div>
+    
+    <div id="searchesTab" class="tabcontent">
+      <section>
+        <p>Searches</p>
+      </section>
+    </div>
+    
+    <div id="aboutTab" class="tabcontent">
+      <section>
+        <p>About</p>
+      </section>
+    </div>
+    
+    <script src="./sidepanel_script.js"></script>
+  </body>
+
+</html>
