@@ -1,8 +1,8 @@
-version: "3.9"
-
 services:
   api:
-    build: ./server
+    build:
+      context: ..
+      dockerfile: server/dockerfile
     ports:
       - "8000:8000"   # Only this is public
     depends_on:
