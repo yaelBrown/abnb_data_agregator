@@ -1,5 +1,6 @@
 services:
   api:
+    container_name: abnb_data_aggregator_API
     build:
       context: ..
       dockerfile: server/dockerfile
