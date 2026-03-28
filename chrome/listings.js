@@ -1,3 +1,5 @@
+import { API_BASE_URL } from './config.js';
+
 /** @type {boolean} */
 export const ABNB_SORTER_DEBUG = true;
 
@@ -8,6 +10,105 @@ export const state = {
   curListings: [],
   savedListings: [],
 };
+
+function escapeHtml(s) {
+  if (s == null) return '';
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function safeHttpUrlForAttr(s) {
+  const t = String(s || '').trim();
+  try {
+    const u = new URL(t);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.href;
+  } catch {
+    return '';
+  }
+}
+
+function normalizeListingFromApi(raw) {
+  const title = String(raw.title ?? '');
+  const subtitle = String(raw.subtitle ?? '');
+  const price = String(raw.price ?? '');
+  const url = String(raw.url ?? '');
+  const imageURL = String(raw.imageURL ?? raw.imageUrl ?? '');
+  let rating = String(raw.rating ?? '');
+  const rs = raw.rating_score;
+  const rn = raw.rating_number;
+  const rating_score = rs === '' || rs == null ? '' : String(rs);
+  const rating_number = rn === '' || rn == null ? '' : String(rn);
+  if (!rating && (rating_score || rating_number)) {
+    rating = `${rating_score} (${rating_number})`.replace(/^\s*\(\s*\)\s*$/, '').trim();
+  }
+  return {
+    title,
+    subtitle,
+    price,
+    url,
+    rating,
+    imageURL,
+    rating_score,
+    rating_number,
+  };
+}
+
+function normalizeListingsPayload(data) {
+  if (data == null) return [];
+  if (Array.isArray(data)) return data.map(normalizeListingFromApi);
+  if (typeof data === 'object' && Array.isArray(data.listings)) {
+    return data.listings.map(normalizeListingFromApi);
+  }
+  if (typeof data === 'object' && (data.title != null || data.url != null)) {
+    return [normalizeListingFromApi(data)];
+  }
+  return [];
+}
+
+async function fetchListingsFromHtml(html) {
+  const base = API_BASE_URL.replace(/\/$/, '');
+  const url = `${base}/json`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ html }),
+  });
+  const text = await res.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = { detail: text };
+  }
+  if (!res.ok) {
+    const detail = body.detail;
+    const msg =
+      typeof detail === 'string' ? detail : JSON.stringify(detail != null ? detail : body);
+    throw new Error(`API ${res.status}: ${msg}`);
+  }
+  return normalizeListingsPayload(body.data);
+}
+
+/** POST HTML to API, merge listings into state, refresh table. */
+export async function ingestHtmlViaApi(html) {
+  if (!html || !String(html).trim()) {
+    console.warn('ingestHtmlViaApi: no card HTML to send');
+    return;
+  }
+  try {
+    const listings = await fetchListingsFromHtml(html);
+    if (!listings.length) {
+      console.warn('ingestHtmlViaApi: API returned no listings');
+    }
+    updateListings(listings);
+  } catch (e) {
+    console.error('ingestHtmlViaApi: failed', e);
+  }
+}
 
 export function urlToCityname(url) {
   try {
@@ -71,48 +172,19 @@ export function deleteListingsAll() {
   console.log('deleteListingsAll');
 }
 
-/** Runs inside the Airbnb page (injected); must stay self-contained. */
-export function scrapeListingsFromPage() {
-  console.log('scrapeListingsFromPage - scraping listings from the Airbnb page');
+/**
+ * Runs inside the Airbnb page (injected). Returns concatenated outerHTML of listing cards.
+ */
+export function getCardContainersHtml() {
   const cards = document.querySelectorAll('[data-testid="card-container"]');
-  const out = [];
-
-  cards.forEach((card) => {
-    const title =
-      card.querySelector('[data-testid="listing-card-title"]')?.innerText.trim() || '';
-    const subtitle =
-      card.querySelectorAll('[data-testid="listing-card-subtitle"]')[1]
-        ?.querySelector('[data-testid="listing-card-name"]')
-        ?.innerText.trim() || '';
-    const price =
-      card.querySelector('[data-testid="price-availability-row"] span[aria-label]')?.innerText.trim() ||
-      '';
-    const url = card.querySelector('a')?.href || '';
-    const imageURL = card.querySelectorAll('img')[1]?.src || '';
-    const rating = card.querySelectorAll('span[aria-hidden]')[2]?.innerText.trim() || '';
-
-    const match = rating.match(/([\d.]+)\s*\((\d+)\)/);
-
-    const rating_score = match ? match[1] : '';
-    const rating_number = match ? match[2] : '';
-
-    out.push({
-      title,
-      subtitle,
-      price,
-      url,
-      rating,
-      imageURL,
-      rating_score,
-      rating_number,
-    });
-  });
-
-  return out;
+  if (!cards.length) return '';
+  return Array.from(cards)
+    .map((c) => c.outerHTML)
+    .join('\n');
 }
 
 export function updateListingsOne() {
-  console.log('updateListingsOne - scraping directly from sidepanel');
+  console.log('updateListingsOne - extract card HTML and POST to API');
 
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (!tabs[0]) {
@@ -128,11 +200,10 @@ export function updateListingsOne() {
       return;
     }
 
-    console.log('updateListingsOne - executing script directly in the Airbnb page to scrape listings');
     chrome.scripting.executeScript(
       {
         target: { tabId: tabId },
-        func: scrapeListingsFromPage,
+        func: getCardContainersHtml,
       },
       (results) => {
         if (chrome.runtime.lastError) {
@@ -140,62 +211,31 @@ export function updateListingsOne() {
           return;
         }
 
-        if (results && results[0] && results[0].result) {
-          const listings = results[0].result;
-          console.log('Scraped listings:', listings.length);
-          updateListings(listings);
-        }
+        const html = results && results[0] ? results[0].result : '';
+        console.log('Card HTML length:', String(html).length);
+        void ingestHtmlViaApi(html);
       }
     );
   });
 }
 
-/** Runs inside the Airbnb page (injected); must stay self-contained. */
+/**
+ * Runs inside the Airbnb page (injected). Paginates search results and returns all card HTML.
+ */
 export async function collectAllHelper() {
-  console.log('collectAllHelper - scraping all listings', window.location.href);
+  console.log('collectAllHelper - collect card HTML across pages', window.location.href);
   let nextBtn = document.querySelector('a[aria-label="Next"]');
-  console.log('collectAllHelper - scraping all listings', { nextBtn });
+  console.log('collectAllHelper', { nextBtn });
 
-  const _scrapeListingsHelper = () => {
-    console.log('scrapeListingsFromPage - scraping listings from the Airbnb page');
+  const htmlFromCards = () => {
     const cards = document.querySelectorAll('[data-testid="card-container"]');
-    const out = [];
-
-    cards.forEach((card) => {
-      const title =
-        card.querySelector('[data-testid="listing-card-title"]')?.innerText.trim() || '';
-      const subtitle =
-        card.querySelectorAll('[data-testid="listing-card-subtitle"]')[1]
-          ?.querySelector('[data-testid="listing-card-name"]')
-          ?.innerText.trim() || '';
-      const price =
-        card.querySelector('[data-testid="price-availability-row"] span[aria-label]')?.innerText.trim() ||
-        '';
-      const url = card.querySelector('a')?.href || '';
-      const imageURL = card.querySelectorAll('img')[1]?.src || '';
-      const rating = card.querySelectorAll('span[aria-hidden]')[2]?.innerText.trim() || '';
-
-      const match = rating.match(/([\d.]+)\s*\((\d+)\)/);
-
-      const rating_score = match ? match[1] : '';
-      const rating_number = match ? match[2] : '';
-
-      out.push({
-        title,
-        subtitle,
-        price,
-        url,
-        rating,
-        imageURL,
-        rating_score,
-        rating_number,
-      });
-    });
-
-    return out;
+    if (!cards.length) return '';
+    return Array.from(cards)
+      .map((c) => c.outerHTML)
+      .join('\n');
   };
 
-  const _waitForPageChange = async () => {
+  const waitForPageChange = async () => {
     const firstCard = document.querySelector('[data-testid="card-container"] img');
     if (!firstCard) return;
 
@@ -216,17 +256,15 @@ export async function collectAllHelper() {
     });
   };
 
-  const out = [];
+  let combinedHtml = '';
   console.log({
     nextBtn: nextBtn,
     'nextBtn.disabled': nextBtn?.disabled,
   });
   let cnt = 1;
   while (true) {
-    console.log('collectAllHelper - scraping page', cnt);
-    const listings = _scrapeListingsHelper();
-
-    out.push(...listings);
+    console.log('collectAllHelper - page', cnt);
+    combinedHtml += htmlFromCards();
 
     nextBtn = document.querySelector('a[aria-label="Next"]');
 
@@ -235,11 +273,11 @@ export async function collectAllHelper() {
     nextBtn.click();
 
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    await _waitForPageChange();
+    await waitForPageChange();
 
     cnt++;
   }
-  return out;
+  return combinedHtml;
 }
 
 export function execInTab(tabId, func) {
@@ -253,7 +291,7 @@ export function execInTab(tabId, func) {
 }
 
 export async function updateListingsAll() {
-  console.log('updateListingsAll - scraping all listings');
+  console.log('updateListingsAll - collect HTML from all pages, then POST to API');
 
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const tab = tabs[0];
@@ -270,29 +308,18 @@ export async function updateListingsAll() {
 
   console.log('updateListingsAll - Found tab', { tabId: tab.id, tabUrl: tab.url });
 
-  let data;
+  let html;
   try {
-    data = await execInTab(tab.id, collectAllHelper);
+    html = await execInTab(tab.id, collectAllHelper);
   } catch (err) {
     console.error('Error executing script:', err);
     return;
   }
 
-  console.log('Scrape returned', data);
+  console.log('Collected HTML length:', String(html || '').length);
+  await ingestHtmlViaApi(html);
 
-  try {
-    state.curListings = [
-      ...new Map([...state.curListings, ...data].map((item) => [item.url, item])).values(),
-    ];
-  } catch (err) {
-    console.error('Error deduplicating:', err);
-    return;
-  }
-
-  renderListings();
-  updateNameAndCount();
-
-  console.log('Scrape complete', { count: data.length });
+  console.log('Scrape complete', { listingCount: state.curListings.length });
 }
 
 export function updateListings(newListings) {
@@ -310,7 +337,12 @@ export function updateListings(newListings) {
 
 export function gotoListing(url) {
   console.log('gotoListing - going to listing:', url);
-  window.open(url, '_blank');
+  const safe = safeHttpUrlForAttr(url);
+  if (!safe) {
+    console.warn('gotoListing: invalid URL');
+    return;
+  }
+  window.open(safe, '_blank');
 }
 
 export function sortListings() {
@@ -320,7 +352,7 @@ export function sortListings() {
 
   console.log('sortListings - sorting listings by:', sortBy);
 
-  const toNum = (str) => Number(str.replace(/[^0-9.]/g, ''));
+  const toNum = (str) => Number(String(str).replace(/[^0-9.]/g, ''));
   const toPriceStr = (num) => `$${num}`;
 
   switch (sortBy) {
@@ -406,18 +438,21 @@ export function renderListings() {
   let html = '';
   let idx = 0;
   state.curListings.forEach((listing) => {
-    html += `<tr id="listingRow${idx}" class="listingRow" data-listing-url="${listing.url}">`;
-    html += `<td><img class="tableImages" src="${listing.imageURL || 'https://placehold.co/50'}"></td>`;
+    const imgSrc = safeHttpUrlForAttr(listing.imageURL) || 'https://placehold.co/50';
+    const rowUrl = safeHttpUrlForAttr(listing.url);
+    const dataUrl = rowUrl ? escapeHtml(rowUrl) : '';
+    html += `<tr id="listingRow${idx}" class="listingRow" data-listing-url="${dataUrl}">`;
+    html += `<td><img class="tableImages" src="${escapeHtml(imgSrc)}"></td>`;
     html += `<td class="tableTitleCol">`;
     html += `<p>`;
-    html += `<b>${listing.title}</b>`;
+    html += `<b>${escapeHtml(listing.title)}</b>`;
     html += `<br>`;
-    html += `${listing.subtitle}`;
+    html += `${escapeHtml(listing.subtitle)}`;
     html += `</p>`;
     html += `</td>`;
-    html += `<td>${listing.price}</td>`;
-    html += `<td>${listing.rating_score}</td>`;
-    html += `<td>${listing.rating_number}</td>`;
+    html += `<td>${escapeHtml(listing.price)}</td>`;
+    html += `<td>${escapeHtml(listing.rating_score)}</td>`;
+    html += `<td>${escapeHtml(listing.rating_number)}</td>`;
     html += `</tr>`;
 
     idx++;
@@ -431,7 +466,6 @@ export function renderListings() {
     });
   });
 
-  console.log('renderListings - html:', html);
   console.log('renderListings - rendered', state.curListings.length, 'listings');
 }
 
@@ -447,7 +481,7 @@ export function setupListingsMessageListener() {
 
       if (message.payload && Array.isArray(message.payload)) {
         console.log('Updating listings with', message.payload.length, 'items');
-        updateListings(message.payload);
+        updateListings(message.payload.map(normalizeListingFromApi));
       } else {
         console.error('Invalid payload:', message.payload);
       }

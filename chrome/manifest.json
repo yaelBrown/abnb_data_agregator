@@ -25,7 +25,9 @@
     "scripting"
   ],
   "host_permissions": [
-    "https://www.airbnb.com/*"
+    "https://www.airbnb.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
   ], 
   "side_panel": {
     "default_path": "sidepanel.html"
