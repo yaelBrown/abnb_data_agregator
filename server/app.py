@@ -157,6 +157,36 @@ class HtmlToJsonBody(BaseModel):
     html: str | None = Field(default=None, description="HTML from the browser plugin")
 
 
+class AskBody(BaseModel):
+    question: str | None = Field(default=None, description="Question to send to the Ollama model")
+
+
+@app.post("/ask")
+async def ask_llm(body: AskBody):
+    if not body.question or not str(body.question).strip():
+        raise HTTPException(status_code=400, detail="question is required")
+    t0 = time.perf_counter()
+    question = str(body.question).strip()
+    messages = [{"role": "user", "content": question}]
+    try:
+        reply = await _ollama_chat(messages)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(
+            status_code=502,
+            detail=f"ollama request failed: {e.response.status_code} {e.response.text[:500]}",
+        ) from e
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=502, detail=f"ollama unreachable: {e}") from e
+
+    elapsed = round(time.perf_counter() - t0, 3)
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "datetime": now,
+        "request_duration_seconds": elapsed,
+        "data": {"reply": reply},
+    }
+
+
 @app.post("/json")
 async def html_to_json(body: HtmlToJsonBody):
     if not body.html or not str(body.html).strip():
